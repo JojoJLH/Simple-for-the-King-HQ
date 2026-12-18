@@ -1,9 +1,10 @@
 (() => {
-  const keys = {
-    messages: "sftk.messages",
-    ideas: "sftk.ideas",
-    transactions: "sftk.transactions",
+  const bands = {
+    sftk: "Simple for the King",
+    sister: "Sister Band",
   };
+  const profilesKey = "sftk.demo-profiles";
+  const activeProfileKey = "sftk.active-demo-profile";
   const readList = (key) => {
     try {
       const value = JSON.parse(localStorage.getItem(key) || "[]");
@@ -23,6 +24,87 @@
       return false;
     }
   };
+  const getBandData = (section) => {
+    const stored = readList(`sftk.${activeBand.id}.${section}`);
+    if (stored.length || activeBand.id !== "sftk") return stored;
+    return readList(`sftk.${section}`);
+  };
+  const saveBandData = (section, value) => saveList(`sftk.${activeBand.id}.${section}`, value);
+  let profiles = readList(profilesKey).filter((profile) => profile && typeof profile.name === "string" && bands[profile.band]);
+  let selectedProfileId = null;
+  try {
+    selectedProfileId = localStorage.getItem(activeProfileKey);
+  } catch (error) {
+    console.error("Could not read the selected demo profile.", error);
+  }
+  let activeProfile = profiles.find((profile) => profile.id === selectedProfileId) || null;
+  let activeBand = { id: activeProfile ? activeProfile.band : "sftk" };
+  const overlay = document.getElementById("account-overlay");
+  const accountForm = document.getElementById("account-form");
+  const profileList = document.getElementById("saved-profile-list");
+  const profilePicker = document.getElementById("saved-profiles");
+  const openAccountPicker = () => {
+    overlay.hidden = false;
+    profilePicker.hidden = profiles.length === 0;
+    profileList.innerHTML = profiles.map((profile) => `
+      <button class="saved-profile-button" type="button" data-profile-id="${escapeHtml(profile.id)}">
+        <span>${escapeHtml(profile.name.slice(0, 2).toUpperCase())}</span>
+        <span><strong>${escapeHtml(profile.name)}</strong><small>${escapeHtml(bands[profile.band])}</small></span>
+      </button>`).join("");
+    profileList.querySelectorAll("[data-profile-id]").forEach((button) => button.addEventListener("click", () => {
+      activateProfile(profiles.find((profile) => profile.id === button.dataset.profileId));
+    }));
+  };
+  const activateProfile = (profile) => {
+    if (!profile) return;
+    activeProfile = profile;
+    activeBand = { id: profile.band };
+    try {
+      localStorage.setItem(activeProfileKey, profile.id);
+    } catch (error) {
+      console.error("Could not save the selected demo profile.", error);
+    }
+    overlay.hidden = true;
+    databaseName = activeBand.id === "sftk" ? "sftk-studio" : "sftk-studio-sister";
+    updateProfile();
+    loadBandWorkspace();
+  };
+  const updateProfile = () => {
+    const bandName = bands[activeBand.id];
+    document.getElementById("sidebar-band-name").textContent = bandName;
+    document.getElementById("top-band-name").textContent = bandName;
+    document.querySelectorAll("[data-band-name]").forEach((node) => { node.textContent = bandName; });
+    const initials = bandName === bands.sftk ? "K" : "S";
+    document.getElementById("band-avatar").textContent = initials;
+    document.getElementById("chat-band-avatar").textContent = initials;
+    document.getElementById("profile-name").textContent = activeProfile ? activeProfile.name : "Band member";
+    document.getElementById("profile-band").textContent = `${bandName} · demo`;
+    document.getElementById("profile-avatar").textContent = activeProfile ? activeProfile.name.slice(0, 2).toUpperCase() : "SF";
+    document.getElementById("profile-avatar").setAttribute("aria-label", activeProfile ? activeProfile.name : "Band member");
+  };
+  document.querySelectorAll('input[name="account-band"]').forEach((input) => input.addEventListener("change", () => {
+    document.querySelectorAll(".band-choice").forEach((choice) => choice.classList.toggle("selected", choice.contains(input) && input.checked));
+  }));
+  accountForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const name = document.getElementById("account-name").value.trim();
+    const band = accountForm.querySelector('input[name="account-band"]:checked').value;
+    if (!name || !bands[band]) return;
+    const profile = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, name, band };
+    const nextProfiles = [...profiles, profile];
+    if (saveList(profilesKey, nextProfiles)) {
+      profiles = nextProfiles;
+      activateProfile(profile);
+    }
+  });
+  document.getElementById("switch-band-button").addEventListener("click", openAccountPicker);
+  document.getElementById("profile-menu-button").addEventListener("click", openAccountPicker);
+  document.getElementById("new-profile-button").addEventListener("click", () => {
+    profilePicker.hidden = true;
+    accountForm.reset();
+    document.querySelectorAll(".band-choice").forEach((choice, index) => choice.classList.toggle("selected", index === 0));
+    document.getElementById("account-name").focus();
+  });
   const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (char) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
   })[char]);
@@ -31,36 +113,48 @@
     const date = new Date(`${value}T12:00:00`);
     return Number.isNaN(date.getTime()) ? value : new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" }).format(date);
   };
-  const views = ["dashboard", "messages", "studio", "merch", "money"];
-  const titles = { dashboard: "Overview", messages: "Band chat", studio: "Studio", merch: "Merch ideas", money: "Band money" };
+  const views = ["dashboard", "messages", "releases", "studio", "merch", "setlists", "tasks", "money"];
+  const titles = { dashboard: "Overview", messages: "Band chat", releases: "Song releases", studio: "Studio", merch: "Merch ideas", setlists: "Setlists", tasks: "Band tasks", money: "Band money" };
   const showView = (name) => {
     if (!views.includes(name)) return;
     document.querySelectorAll(".view").forEach((view) => view.classList.toggle("active", view.id === `${name}-view`));
     document.querySelectorAll(".nav-link").forEach((button) => button.classList.toggle("active", button.dataset.view === name));
     document.getElementById("current-crumb").textContent = titles[name];
     if (name === "studio") renderTakes();
+    if (name === "releases") renderReleases();
+    if (name === "setlists") renderSetlists();
+    if (name === "tasks") renderTasks();
   };
   document.querySelectorAll("[data-view]").forEach((button) => button.addEventListener("click", () => showView(button.dataset.view)));
   document.querySelectorAll("[data-go]").forEach((button) => button.addEventListener("click", () => showView(button.dataset.go)));
 
-  let messages = readList(keys.messages);
+  let messages = [];
   const messageList = document.getElementById("message-list");
   const renderMessages = () => {
     document.getElementById("message-count").textContent = messages.length ? `${messages.length} ${messages.length === 1 ? "message" : "messages"} · saved on this device` : "Your band's private message board";
     messageList.innerHTML = messages.length ? messages.map((message) => `
       <article class="message-item">
-        <div class="message-meta"><span>Band member</span><time>${escapeHtml(message.time)}</time></div>
+        <div class="message-meta"><span>${escapeHtml(message.author || "Band member")}</span><time>${escapeHtml(message.time)}</time></div>
         <div class="message-bubble">${escapeHtml(message.text)}</div>
       </article>`).join("") : `<div class="messages-empty"><span>◌</span><strong>It's quiet in here. For now.</strong><p>Start a thread with a lyric, an idea, or anything the band should remember.</p></div>`;
     messageList.scrollTop = messageList.scrollHeight;
+    const preview = document.querySelector(".chat-preview");
+    const latest = messages[messages.length - 1];
+    if (latest) {
+      preview.innerHTML = `<div class="message-preview"><div class="message-meta"><span>${escapeHtml(latest.author || "Band member")}</span><time>${escapeHtml(latest.time)}</time></div><div class="message-bubble">${escapeHtml(latest.text)}</div></div><button class="button button-outline" data-go="messages">Open the band chat <span>↗</span></button>`;
+      preview.querySelector("[data-go]").addEventListener("click", () => showView("messages"));
+    } else {
+      preview.innerHTML = `<div class="empty-art chat-empty-art"><span>✳</span><i></i><b></b></div><strong>Your next great idea could start with a message.</strong><p>Drop a lyric, a voice note, or a “what if?” in the band chat.</p><button class="button button-outline" data-go="messages">Write the first message <span>↗</span></button>`;
+      preview.querySelector("[data-go]").addEventListener("click", () => showView("messages"));
+    }
   };
   document.getElementById("message-form").addEventListener("submit", (event) => {
     event.preventDefault();
     const input = document.getElementById("message-input");
     const text = input.value.trim();
     if (!text) return;
-    messages.push({ text, time: new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" }).format(new Date()) });
-    if (saveList(keys.messages, messages)) {
+    messages.push({ text, author: activeProfile ? activeProfile.name : "Band member", time: new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" }).format(new Date()) });
+    if (saveBandData("messages", messages)) {
       input.value = "";
       renderMessages();
     } else {
@@ -69,7 +163,7 @@
   });
   renderMessages();
 
-  let ideas = readList(keys.ideas);
+  let ideas = [];
   let pendingIdea = null;
   const ideaList = document.getElementById("idea-list");
   const renderIdeas = () => {
@@ -83,7 +177,7 @@
       </article>`).join("") : `<div class="empty-card" style="grid-column:1/-1"><span>✳</span><strong>A blank canvas</strong><p>Make an idea and save the ones that feel like your band.</p></div>`;
     ideaList.querySelectorAll("[data-delete-idea]").forEach((button) => button.addEventListener("click", () => {
       const next = ideas.filter((idea) => idea.id !== button.dataset.deleteIdea);
-      if (saveList(keys.ideas, next)) { ideas = next; renderIdeas(); }
+      if (saveBandData("ideas", next)) { ideas = next; renderIdeas(); }
     }));
   };
   const ideaTemplates = [
@@ -105,7 +199,7 @@
   document.getElementById("save-idea-button").addEventListener("click", () => {
     if (!pendingIdea) return;
     const next = [pendingIdea, ...ideas];
-    if (saveList(keys.ideas, next)) {
+    if (saveBandData("ideas", next)) {
       ideas = next;
       renderIdeas();
       document.getElementById("idea-result").hidden = true;
@@ -114,7 +208,8 @@
   });
   renderIdeas();
 
-  let transactions = readList(keys.transactions).filter((entry) => (
+  let transactions = [];
+  const validTransactions = (entries) => entries.filter((entry) => (
     entry && ["income", "expense"].includes(entry.type) && Number.isFinite(Number(entry.amount))
   ));
   const totals = () => transactions.reduce((sum, entry) => {
@@ -144,7 +239,7 @@
       </div>`).join("") : `<div class="empty-card"><span>$</span><strong>Your ledger starts here</strong><p>Add your first bit of band income or expense. Your entries stay on this device.</p></div>`;
     document.querySelectorAll("[data-delete-transaction]").forEach((button) => button.addEventListener("click", () => {
       const next = transactions.filter((entry) => entry.id !== button.dataset.deleteTransaction);
-      if (saveList(keys.transactions, next)) { transactions = next; renderTransactions(); }
+      if (saveBandData("transactions", next)) { transactions = next; renderTransactions(); }
     }));
   };
   let transactionType = "income";
@@ -168,7 +263,7 @@
       category: document.getElementById("transaction-category").value,
     };
     const next = [entry, ...transactions];
-    if (saveList(keys.transactions, next)) {
+    if (saveBandData("transactions", next)) {
       transactions = next;
       event.target.reset();
       transactionDate.value = new Date().toLocaleDateString("en-CA");
@@ -177,7 +272,176 @@
   });
   renderTransactions();
 
-  const databaseName = "sftk-studio";
+  let releases = [];
+  const releaseList = document.getElementById("release-list");
+  const releaseStageOptions = ["Idea", "Writing", "Recording", "Mixing", "Ready to release", "Released"];
+  const renderReleases = () => {
+    document.getElementById("release-count").textContent = releases.length;
+    document.getElementById("overview-releases").innerHTML = `${releases.filter((release) => release.stage !== "Released").length} <span>releases</span>`;
+    document.getElementById("dashboard-releases").innerHTML = releases.length
+      ? releases.slice().sort((a, b) => (a.date || "9999").localeCompare(b.date || "9999")).slice(0, 2).map((release) => `
+        <div class="mini-row"><span>♫</span><div class="mini-row-copy"><strong>${escapeHtml(release.title)}</strong><small>${escapeHtml(release.stage)}${release.date ? ` · ${escapeHtml(dateLabel(release.date))}` : ""}</small></div></div>`).join("")
+      : `<div class="mini-empty">Your next release starts with a song idea.</div>`;
+    releaseList.innerHTML = releases.length ? releases.slice().sort((a, b) => (a.date || "9999").localeCompare(b.date || "9999")).map((release) => `
+      <article class="panel release-card">
+        <div class="release-card-top"><div><span class="release-meta">${escapeHtml(release.kind)}${release.date ? ` · ${escapeHtml(dateLabel(release.date))}` : ""}</span><h3>${escapeHtml(release.title)}</h3></div>        <span class="stage-pill ${escapeHtml(release.stage.toLowerCase().replace(/ /g, "-"))}">${escapeHtml(release.stage)}</span></div>
+        ${release.notes ? `<p>${escapeHtml(release.notes)}</p>` : ""}
+        <div class="release-actions"><label class="sr-only" for="stage-${escapeHtml(release.id)}">Update ${escapeHtml(release.title)} stage</label><select class="small-select" id="stage-${escapeHtml(release.id)}" data-release-stage="${escapeHtml(release.id)}">${releaseStageOptions.map((stage) => `<option ${stage === release.stage ? "selected" : ""}>${escapeHtml(stage)}</option>`).join("")}</select><button class="small-delete" type="button" data-delete-release="${escapeHtml(release.id)}" aria-label="Remove ${escapeHtml(release.title)}" title="Remove release plan">×</button></div>
+      </article>`).join("") : `<div class="empty-card"><span>♫</span><strong>No release plans yet</strong><p>Add a song to start tracking its journey to release day.</p></div>`;
+    releaseList.querySelectorAll("[data-release-stage]").forEach((select) => select.addEventListener("change", () => {
+      const next = releases.map((release) => release.id === select.dataset.releaseStage ? { ...release, stage: select.value } : release);
+      if (saveBandData("releases", next)) { releases = next; renderReleases(); }
+    }));
+    releaseList.querySelectorAll("[data-delete-release]").forEach((button) => button.addEventListener("click", () => {
+      const next = releases.filter((release) => release.id !== button.dataset.deleteRelease);
+      if (saveBandData("releases", next)) { releases = next; renderReleases(); }
+    }));
+  };
+  document.getElementById("release-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const title = document.getElementById("release-title").value.trim();
+    if (!title) return;
+    const release = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      title,
+      kind: document.getElementById("release-kind").value,
+      date: document.getElementById("release-date").value,
+      stage: document.getElementById("release-stage").value,
+      notes: document.getElementById("release-notes").value.trim(),
+    };
+    const next = [release, ...releases];
+    if (saveBandData("releases", next)) { releases = next; event.target.reset(); renderReleases(); }
+  });
+
+  let setlists = [];
+  let draftSongs = [];
+  const setlistDraft = document.getElementById("setlist-draft");
+  const renderDraftSongs = () => {
+    setlistDraft.innerHTML = draftSongs.length ? draftSongs.map((song, index) => `
+      <div class="draft-song"><span>${String(index + 1).padStart(2, "0")}</span><strong>${escapeHtml(song)}</strong><button type="button" data-remove-draft-song="${index}" aria-label="Remove ${escapeHtml(song)}">×</button></div>`).join("") : `<span class="draft-hint">Add your songs in show order. You can move them later.</span>`;
+    setlistDraft.querySelectorAll("[data-remove-draft-song]").forEach((button) => button.addEventListener("click", () => {
+      draftSongs.splice(Number(button.dataset.removeDraftSong), 1);
+      renderDraftSongs();
+    }));
+  };
+  document.getElementById("add-setlist-song").addEventListener("click", () => {
+    const input = document.getElementById("setlist-song");
+    const song = input.value.trim();
+    if (!song) { input.focus(); return; }
+    draftSongs.push(song);
+    input.value = "";
+    renderDraftSongs();
+    input.focus();
+  });
+  document.getElementById("setlist-song").addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      document.getElementById("add-setlist-song").click();
+    }
+  });
+  const renderSetlists = () => {
+    document.getElementById("setlist-count").textContent = setlists.length;
+    document.getElementById("dashboard-setlists").innerHTML = setlists.length
+      ? setlists.slice(0, 2).map((setlist) => `<div class="mini-row"><span>≡</span><div class="mini-row-copy"><strong>${escapeHtml(setlist.name)}</strong><small>${setlist.songs.length} ${setlist.songs.length === 1 ? "song" : "songs"}</small></div></div>`).join("")
+      : `<div class="mini-empty">Build a setlist for rehearsal or show night.</div>`;
+    document.getElementById("setlist-list").innerHTML = setlists.length ? setlists.map((setlist) => `
+      <article class="panel setlist-card">
+        <div class="setlist-card-head"><h3>${escapeHtml(setlist.name)}</h3><small>${setlist.songs.length} ${setlist.songs.length === 1 ? "song" : "songs"}</small></div>
+        <div class="saved-songs">${setlist.songs.map((song, index) => `<div class="setlist-song"><span>${String(index + 1).padStart(2, "0")}</span><strong>${escapeHtml(song)}</strong><button type="button" class="song-move" data-move-song="${escapeHtml(setlist.id)}:${index}:up" aria-label="Move ${escapeHtml(song)} up" ${index === 0 ? "disabled" : ""}>↑</button><button type="button" class="song-move" data-move-song="${escapeHtml(setlist.id)}:${index}:down" aria-label="Move ${escapeHtml(song)} down" ${index === setlist.songs.length - 1 ? "disabled" : ""}>↓</button></div>`).join("")}</div>
+        <div class="release-actions"><button type="button" class="small-delete" data-delete-setlist="${escapeHtml(setlist.id)}" aria-label="Remove setlist ${escapeHtml(setlist.name)}">Remove setlist ×</button></div>
+      </article>`).join("") : `<div class="empty-card"><span>≡</span><strong>No setlists yet</strong><p>Build one for your next rehearsal or gig.</p></div>`;
+    document.getElementById("setlist-list").querySelectorAll("[data-move-song]").forEach((button) => button.addEventListener("click", () => {
+      const [setlistId, indexValue, direction] = button.dataset.moveSong.split(":");
+      const index = Number(indexValue);
+      const setlist = setlists.find((item) => item.id === setlistId);
+      const target = direction === "up" ? index - 1 : index + 1;
+      if (!setlist || target < 0 || target >= setlist.songs.length) return;
+      const songs = setlist.songs.slice();
+      [songs[index], songs[target]] = [songs[target], songs[index]];
+      const next = setlists.map((item) => item.id === setlistId ? { ...item, songs } : item);
+      if (saveBandData("setlists", next)) { setlists = next; renderSetlists(); }
+    }));
+    document.getElementById("setlist-list").querySelectorAll("[data-delete-setlist]").forEach((button) => button.addEventListener("click", () => {
+      const next = setlists.filter((setlist) => setlist.id !== button.dataset.deleteSetlist);
+      if (saveBandData("setlists", next)) { setlists = next; renderSetlists(); }
+    }));
+  };
+  document.getElementById("setlist-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const name = document.getElementById("setlist-name").value.trim();
+    if (!name || !draftSongs.length) {
+      if (!draftSongs.length) window.alert("Add at least one song to the running order before saving your setlist.");
+      return;
+    }
+    const next = [{ id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, name, songs: draftSongs.slice() }, ...setlists];
+    if (saveBandData("setlists", next)) {
+      setlists = next;
+      draftSongs = [];
+      event.target.reset();
+      renderDraftSongs();
+      renderSetlists();
+    }
+  });
+
+  let tasks = [];
+  let showCompletedTasks = false;
+  const taskList = document.getElementById("task-list");
+  const renderTasks = () => {
+    const openTasks = tasks.filter((task) => !task.done);
+    document.getElementById("task-count").textContent = showCompletedTasks ? tasks.length : openTasks.length;
+    document.getElementById("overview-tasks").innerHTML = `${openTasks.length} <span>open</span>`;
+    document.getElementById("dashboard-tasks").innerHTML = openTasks.length
+      ? openTasks.slice(0, 3).map((task) => `<div class="mini-row"><span>✓</span><div class="mini-row-copy"><strong>${escapeHtml(task.title)}</strong><small>${task.owner ? `For ${escapeHtml(task.owner)}` : "Band task"}${task.due ? ` · ${escapeHtml(dateLabel(task.due))}` : ""}</small></div></div>`).join("")
+      : `<div class="mini-empty">No open tasks. Enjoy the quiet—or add the next step.</div>`;
+    document.getElementById("task-filter-button").textContent = showCompletedTasks ? "Hide completed" : "Show completed";
+    const visibleTasks = showCompletedTasks ? tasks : openTasks;
+    taskList.innerHTML = visibleTasks.length ? visibleTasks.slice().sort((a, b) => Number(a.done) - Number(b.done) || (a.due || "9999").localeCompare(b.due || "9999")).map((task) => {
+      const overdue = task.due && task.due < new Date().toLocaleDateString("en-CA") && !task.done;
+      return `<article class="panel task-card ${task.done ? "completed" : ""}"><input type="checkbox" class="task-check" data-toggle-task="${escapeHtml(task.id)}" aria-label="Mark ${escapeHtml(task.title)} complete" ${task.done ? "checked" : ""}><div class="task-copy"><strong>${escapeHtml(task.title)}</strong><small>${task.owner ? `For ${escapeHtml(task.owner)}` : "Band task"}${task.createdAt ? ` · Added ${escapeHtml(dateLabel(task.createdAt))}` : ""}</small></div>${task.due ? `<span class="task-due ${overdue ? "overdue" : ""}">${overdue ? "Overdue · " : ""}${escapeHtml(dateLabel(task.due))}</span>` : ""}<button type="button" class="small-delete" data-delete-task="${escapeHtml(task.id)}" aria-label="Remove ${escapeHtml(task.title)}">×</button></article>`;
+    }).join("") : `<div class="empty-card"><span>✓</span><strong>${tasks.length ? "No open tasks" : "Nothing on the board yet"}</strong><p>${tasks.length ? "Show completed tasks to revisit what the band has done." : "Add a task so the next step doesn't get lost in the group chat."}</p></div>`;
+    taskList.querySelectorAll("[data-toggle-task]").forEach((input) => input.addEventListener("change", () => {
+      const next = tasks.map((task) => task.id === input.dataset.toggleTask ? { ...task, done: input.checked } : task);
+      if (saveBandData("tasks", next)) { tasks = next; renderTasks(); }
+      else input.checked = !input.checked;
+    }));
+    taskList.querySelectorAll("[data-delete-task]").forEach((button) => button.addEventListener("click", () => {
+      const next = tasks.filter((task) => task.id !== button.dataset.deleteTask);
+      if (saveBandData("tasks", next)) { tasks = next; renderTasks(); }
+    }));
+  };
+  document.getElementById("task-filter-button").addEventListener("click", () => { showCompletedTasks = !showCompletedTasks; renderTasks(); });
+  document.getElementById("task-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const title = document.getElementById("task-title").value.trim();
+    if (!title) return;
+    const today = new Date();
+    const task = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      title,
+      owner: document.getElementById("task-owner").value.trim(),
+      due: document.getElementById("task-due").value,
+      createdAt: `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`,
+      done: false,
+    };
+    const next = [task, ...tasks];
+    if (saveBandData("tasks", next)) { tasks = next; event.target.reset(); renderTasks(); }
+  });
+  const loadBandWorkspace = () => {
+    messages = getBandData("messages");
+    ideas = getBandData("ideas");
+    transactions = validTransactions(getBandData("transactions"));
+    releases = getBandData("releases").filter((release) => release && typeof release.title === "string" && releaseStageOptions.includes(release.stage));
+    setlists = getBandData("setlists").filter((setlist) => setlist && typeof setlist.name === "string" && Array.isArray(setlist.songs));
+    tasks = getBandData("tasks").filter((task) => task && typeof task.title === "string");
+    renderMessages();
+    renderIdeas();
+    renderTransactions();
+    renderReleases();
+    renderSetlists();
+    renderTasks();
+  };
+
+  let databaseName = "sftk-studio-sftk";
   const openDatabase = () => new Promise((resolve, reject) => {
     if (!("indexedDB" in window)) {
       reject(new Error("This browser doesn't support local recording storage."));
@@ -331,5 +595,12 @@
       recorder.stop();
     }
   });
+  if (activeProfile) {
+    updateProfile();
+    loadBandWorkspace();
+  } else {
+    openAccountPicker();
+  }
+  databaseName = activeBand.id === "sftk" ? "sftk-studio" : "sftk-studio-sister";
   renderTakes();
 })();
